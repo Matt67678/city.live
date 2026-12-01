@@ -1,0 +1,68 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>CITY LIFE</title><style>
+*{box-sizing:border-box}body{margin:0;background:#172b27;color:#eef;font:15px system-ui;overflow:hidden}canvas{display:block;width:100vw;height:100vh}#hud{position:fixed;inset:0;pointer-events:none}#stats,#help,#toast{position:absolute;background:#101b22dd;border:1px solid #ffffff25;border-radius:12px;padding:10px 13px}#stats{top:12px;left:12px;line-height:1.55;font-size:13px}#help{bottom:12px;left:12px;font-size:12px}#toast{top:18%;left:50%;transform:translateX(-50%);opacity:0;font-weight:bold}#map{position:absolute;right:12px;top:12px;width:145px;height:145px;background:#10221e;border:2px solid #ddd;border-radius:10px}#menu,#garage{position:fixed;inset:0;background:#07131aee;display:flex;align-items:center;justify-content:center;padding:18px;z-index:5}#garage{display:none;z-index:6}.card{width:min(620px,100%);background:#14252c;border:1px solid #ffffff30;border-radius:20px;padding:25px;box-shadow:0 20px 70px #0009}h1{font-size:clamp(38px,8vw,64px);margin:0;color:#83e5c7;letter-spacing:3px}.muted{color:#c3d2d7}.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin:18px 0}.tile,.car{background:#ffffff0b;border:1px solid #ffffff20;border-radius:12px;padding:12px}button{border:0;border-radius:10px;padding:12px 16px;background:#83e5c7;color:#10221e;font-weight:800;cursor:pointer}button.alt{background:#314750;color:#fff}.row{display:flex;gap:8px;flex-wrap:wrap}.car{display:flex;align-items:center;justify-content:space-between;margin:8px 0;gap:10px}@media(max-width:600px){#map{width:105px;height:105px}#stats{font-size:11px}#help{font-size:10px}.tiles{grid-template-columns:1fr}}
+</style></head><body><canvas id="c"></canvas><div id="hud"><div id="stats"></div><canvas id="map" width="145" height="145"></canvas><div id="help">WASD / Pfeile: fahren · Leertaste: Handbremse · E: Garage (am G) · M: Karte · P: Pause · Gelben Marker anfahren</div><div id="toast"></div></div>
+<div id="menu"><div class="card"><h1>CITY LIFE</h1><p class="muted">Deine Stadt. Deine Autos. Deine Open World.</p><p>Erkunde die Stadt, erledige Lieferaufträge, verdiene Geld, kaufe schnellere Autos und erlebe spielerische Polizeiverfolgungen.</p><div class="tiles"><div class="tile">🏙️ <b>Große Stadt</b><br><small>Innenstadt, Villen, Industrie und Parks</small></div><div class="tile">🚘 <b>Autohändler</b><br><small>Fünf Fahrzeuge mit verschiedenen Werten</small></div><div class="tile">⭐ <b>Polizei</b><br><small>Verfolgung und Festnahme ohne Gewalt</small></div><div class="tile">💰 <b>Aufträge</b><br><small>Lieferungen bringen Spielgeld</small></div></div><div class="row"><button id="start">SPIEL STARTEN</button><button class="alt" id="reset">Spielstand zurücksetzen</button></div><p class="muted"><small>Speichert lokal im Browser. Keine Installation nötig.</small></p></div></div>
+<div id="garage"><div class="card"><h2>🚘 Garage & Autohändler</h2><p class="muted">Kaufe Autos und wähle dein aktives Fahrzeug.</p><div id="cars"></div><button class="alt" id="close">Zurück zur Stadt</button></div></div>
+<script>
+(()=>{const cv=document.querySelector('#c'),g=cv.getContext('2d'),mc=document.querySelector('#map'),m=mc.getContext('2d'),$=id=>document.getElementById(id);let W,H,D=1;function size(){W=innerWidth;H=innerHeight;D=Math.min(devicePixelRatio||1,2);cv.width=W*D;cv.height=H*D;g.setTransform(D,0,0,D,0,0)}onresize=size;size();
+const S=3600,G=600,R=150,keys={};let paused=true,map=false,toastT=0,money=1200,done=0,wanted=0,arrest=0,mission=null,police=[],traffic=[],build=[],trees=[];
+const cars=[['City Compact',0,4.2,'#55c9a5'],['Street Sport',1800,5.6,'#f1bd4c'],['Grand Tourer',4200,6.6,'#e77879'],['Luxury GT',8500,7.3,'#8ba8fa'],['Hypercar',15000,8.5,'#e9edf0']];
+let owned=[true],active=0,p={x:1800,y:1800,a:0,v:0};try{let q=JSON.parse(localStorage.clsave||'null');if(q){money=q.money;done=q.done;owned=q.owned;active=q.active}}catch(e){}
+const rand=n=>Math.random()*n;for(let x=0;x<6;x++)for(let y=0;y<6;y++){let bx=x*G+R/2+20,by=y*G+R/2+20,bw=G-R-40,bh=G-R-40;if(Math.sin(x*12.7+y*31.1)*.5+.5>.78){for(let i=0;i<18;i++)trees.push([bx+rand(bw),by+rand(bh),8+rand(8)]);continue}let n=1+Math.floor(rand(3));for(let i=0;i<n;i++){let w=75+rand(130),h=75+rand(130);build.push({x:bx+rand(bw-w),y:by+rand(bh-h),w,h,c:(x<2&&y>2)?'#68736e':(x>3&&y<2)?'#a99c83':['#667f91','#7c8b91','#9c9b91'][Math.floor(rand(3))]})}}
+// Verkehr startet ausschließlich auf Straßen, mit festen Fahrspuren.
+for(let i=0;i<78;i++){
+ const horizontal=Math.random()<.5, road=Math.floor(rand(6))*G;
+ const lane=(Math.random()<.5?-1:1)*31, forward=Math.random()<.5;
+ traffic.push({
+  x:horizontal?rand(S):road+lane,
+  y:horizontal?road+lane:rand(S),
+  a:horizontal?(forward?0:Math.PI):(forward?Math.PI/2:-Math.PI/2),
+  v:.85+rand(1.15), base:.85+rand(1.15),
+  c:['#ddd','#d2a75b','#7295c8','#cf7770','#7cb39d'][i%5],
+  horizontal, lane, road
+ });
+}
+function save(){localStorage.clsave=JSON.stringify({money,done,owned,active})}function say(t){$('toast').textContent=t;$('toast').style.opacity=1;toastT=2.3}
+// Aufträge werden auf befahrbaren Straßen platziert, nie in Gebäuden.
+function missionNew(){
+ const horizontal=Math.random()<.5, road=Math.floor(rand(6))*G;
+ const lane=(Math.random()<.5?-1:1)*31;
+ let x=horizontal?180+rand(S-360):road+lane;
+ let y=horizontal?road+lane:180+rand(S-360);
+ if(Math.hypot(x-p.x,y-p.y)<450){x=horizontal?Math.max(180,Math.min(S-180,x+900)):x;y=horizontal?y:Math.max(180,Math.min(S-180,y+900))}
+ mission={x,y,pay:300+Math.floor(rand(5))*100};
+}missionNew();
+function renderGarage(){$('cars').innerHTML=cars.map((c,i)=>`<div class="car"><div><b>${c[0]}</b><br><small>${c[1]?c[1].toLocaleString('de-DE')+' €':'Kostenlos'} · Tempo ${c[2]} ${owned[i]?'· Gekauft':''}</small></div><button data-i="${i}" ${!owned[i]&&money<c[1]?'disabled':''}>${owned[i]?(active===i?'Aktiv':'Wählen'):'Kaufen'}</button></div>`).join('');document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{let i=+b.dataset.i;if(!owned[i]){money-=cars[i][1];owned[i]=true;say(cars[i][0]+' gekauft!')}active=i;save();renderGarage()})}
+$('start').onclick=()=>{$('menu').style.display='none';paused=false;say('Los geht’s! Fahre zum gelben Auftragsmarker.')};$('reset').onclick=()=>{localStorage.removeItem('clsave');money=1200;done=0;owned=[true];active=0;say('Spielstand zurückgesetzt.')};$('close').onclick=()=>{$('garage').style.display='none';paused=false};
+onkeydown=e=>{let k=e.key.toLowerCase();keys[k]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();if(k==='m')map=!map;if(k==='p'&&$('menu').style.display==='none'&&$('garage').style.display==='none'){paused=!paused;say(paused?'Pause':'Weiter!')}if(k==='e'&&!paused){if(Math.hypot(p.x-1800,p.y-1800)<160){paused=true;$('garage').style.display='flex';renderGarage()}else say('Garage ist beim blauen G in der Stadtmitte.')}};onkeyup=e=>keys[e.key.toLowerCase()]=false;
+function update(dt){if(paused)return;let c=cars[active],up=keys.w||keys.arrowup,dn=keys.s||keys.arrowdown,l=keys.a||keys.arrowleft,r=keys.d||keys.arrowright;p.v+=(up?.14:0)-(dn?.12:0);p.v*=Math.pow(keys[' ']?.91:.985,dt*60);p.v=Math.max(-c[2]*.4,Math.min(c[2],p.v));if(Math.abs(p.v)>.1)p.a+=((r?1:0)-(l?1:0))*0.048*dt*60*Math.sign(p.v);let nx=p.x+Math.cos(p.a)*p.v*dt*60,ny=p.y+Math.sin(p.a)*p.v*dt*60;let hit=build.some(b=>nx>b.x-12&&nx<b.x+b.w+12&&ny>b.y-12&&ny<b.y+b.h+12);if(hit){p.v*=-.2;wanted=Math.min(5,wanted+.2)}else{p.x=Math.max(25,Math.min(S-25,nx));p.y=Math.max(25,Math.min(S-25,ny))}
+// Fahrzeuge bleiben in ihrer Fahrspur und fahren nur entlang des Straßennetzes.
+traffic.forEach(v=>{
+ v.x=(v.x+Math.cos(v.a)*v.v*dt*60+S)%S;
+ v.y=(v.y+Math.sin(v.a)*v.v*dt*60+S)%S;
+ // An Kreuzungen fahren sie geradeaus weiter; die Fahrspur bleibt stabil.
+});
+ // Leichte Kollisionen mit Verkehr bremsen das Spielerauto ab.
+ for(const v of traffic){
+  if(Math.hypot(p.x-v.x,p.y-v.y)<25){
+   p.v*=.72;
+   if(Math.random()<.02) say('Achtung: Zusammenstoß mit einem Fahrzeug!');
+  }
+ }
+if(Math.abs(p.v)>c[2]*.85&&Math.random()<dt*.15)wanted=Math.min(5,wanted+.2);
+if(wanted>0){while(police.length<Math.ceil(wanted))police.push({x:p.x+420,y:p.y+350});police.forEach(q=>{let a=Math.atan2(p.y-q.y,p.x-q.x);q.x+=Math.cos(a)*2.1*dt*60;q.y+=Math.sin(a)*2.1*dt*60;if(Math.hypot(p.x-q.x,p.y-q.y)<40)arrest+=dt;else arrest=Math.max(0,arrest-dt*.3)});if(arrest>3){p.x=1800;p.y=1800;p.v=0;money=Math.max(0,money-150);wanted=0;arrest=0;police=[];say('Festnahme! Neustart an der Polizeistation: −150 €');save()}}else{police=[];arrest=0}wanted=Math.max(0,wanted-dt*.012);
+if(mission&&Math.hypot(p.x-mission.x,p.y-mission.y)<48){money+=mission.pay;done++;say('Auftrag erledigt! +'+mission.pay+' €');missionNew();save()}}
+function car(x,y,a,col,s=1){g.save();g.translate(x,y);g.rotate(a);g.scale(s,s);g.fillStyle='#0007';g.fillRect(-15,-8,32,18);g.fillStyle=col;g.fillRect(-16,-9,32,18);g.fillStyle='#172c37';g.fillRect(-5,-7,12,14);g.fillStyle='#fff0a8';g.fillRect(11,-7,4,4);g.fillRect(11,3,4,4);g.restore()}
+function draw(){g.clearRect(0,0,W,H);let ox=p.x-W/2,oy=p.y-H/2;g.save();g.translate(-ox,-oy);g.fillStyle='#355648';g.fillRect(0,0,S,S);for(let i=0;i<=6;i++){g.fillStyle='#353e43';g.fillRect(i*G-R/2,0,R,S);g.fillRect(0,i*G-R/2,S,R)}g.strokeStyle='#c8c3a0';g.lineWidth=2;g.setLineDash([22,22]);for(let i=0;i<=6;i++){g.beginPath();g.moveTo(i*G,0);g.lineTo(i*G,S);g.stroke();g.beginPath();g.moveTo(0,i*G);g.lineTo(S,i*G);g.stroke()}g.setLineDash([]);
+g.strokeStyle='#9da8aa';g.lineWidth=24;g.strokeRect(12,12,S-24,S-24);
+build.forEach(b=>{g.fillStyle='#0005';g.fillRect(b.x+7,b.y+8,b.w,b.h);g.fillStyle=b.c;g.fillRect(b.x,b.y,b.w,b.h);g.fillStyle='#d9dfd522';for(let x=b.x+12;x<b.x+b.w-8;x+=25)for(let y=b.y+15;y<b.y+b.h-8;y+=24)g.fillRect(x,y,7,9)});
+trees.forEach(t=>{g.fillStyle='#1f3b30';g.beginPath();g.arc(t[0],t[1],t[2]+3,0,7);g.fill();g.fillStyle='#63976a';g.beginPath();g.arc(t[0],t[1],t[2],0,7);g.fill()});
+g.fillStyle='#42a9ec';g.fillRect(1760,1745,80,80);g.fillStyle='#fff';g.font='bold 22px sans-serif';g.fillText('G',1788,1798);
+traffic.forEach(v=>car(v.x,v.y,v.a,v.c,.8));if(mission){g.fillStyle='#f6d45d';g.beginPath();g.arc(mission.x,mission.y,22+Math.sin(Date.now()/160)*4,0,7);g.fill();g.fillStyle='#493b0b';g.font='bold 18px sans-serif';g.fillText('$',mission.x-6,mission.y+7)}police.forEach(q=>car(q.x,q.y,Math.atan2(p.y-q.y,p.x-q.x),'#edf3f5',1));car(p.x,p.y,p.a,cars[active][3],1.1);g.restore();
+$('stats').innerHTML=`<b>💶 ${money.toLocaleString('de-DE')} €</b><br>🚘 ${cars[active][0]}<br>⚡ ${Math.round(Math.abs(p.v)*22)} km/h<br>⭐ ${wanted? '★'.repeat(Math.ceil(wanted)):'—'}<br>📦 Auftrag: ${mission?Math.round(Math.hypot(p.x-mission.x,p.y-mission.y))+' m':'—'}<br>🏆 Erledigt: ${done}`;
+m.fillStyle='#183b31';m.fillRect(0,0,145,145);m.fillStyle='#657078';for(let i=0;i<=6;i++){m.fillRect(i*24-2,0,4,145);m.fillRect(0,i*24-2,145,4)}m.fillStyle='#c2c8c6';build.forEach(b=>m.fillRect(b.x/S*145,b.y/S*145,Math.max(1,b.w/S*145),Math.max(1,b.h/S*145)));if(mission){m.fillStyle='#f5d45c';m.beginPath();m.arc(mission.x/S*145,mission.y/S*145,3,0,7);m.fill()}m.fillStyle='#55e5c1';m.beginPath();m.arc(p.x/S*145,p.y/S*145,4,0,7);m.fill();
+if(map){g.fillStyle='#07131aeb';g.fillRect(0,0,W,H);g.fillStyle='#315347';let sc=Math.min((W-50)/S,(H-50)/S),x=(W-S*sc)/2,y=(H-S*sc)/2;g.fillRect(x,y,S*sc,S*sc);g.fillStyle='#555f65';for(let i=0;i<=6;i++){g.fillRect(x+i*G*sc-R*sc/2,y,R*sc,S*sc);g.fillRect(x,y+i*G*sc-R*sc/2,S*sc,R*sc)}g.fillStyle='#59e4c2';g.beginPath();g.arc(x+p.x*sc,y+p.y*sc,6,0,7);g.fill();g.fillStyle='#fff';g.font='18px sans-serif';g.fillText('KARTE – M zum Schließen',20,32)}
+}
+let last=0;function loop(t){let dt=Math.min(.04,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+})();
+</script></body></html>
